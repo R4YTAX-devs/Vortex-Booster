@@ -1,0 +1,47 @@
+HOW TO COMPILE - VORTEX BOOSTER (notes for me or another AI)
+
+PROJECT
+Repository name: Vortex-Booster
+Owner: R4YTAX-devs
+Link: https://github.com/R4YTAX-devs/Vortex-Booster.git
+Git name: R4YTAX-devs
+Git email: R4YTAX-devs@users.noreply.github.com (GitHub no-reply address)
+Never write passwords or tokens in this file.
+
+WHAT IT IS
+Android game booster in Java, landscape, built on a phone. Theme "Rayslism": black and muted pink.
+UI first, new features later. The owner approved the animated background: do not change it.
+No useless glow. Rounded corners, proper shading.
+
+FILES
+vortex-booster/app/src/main/java/com/rays/vortex/MainActivity.java  (all app code)
+vortex-booster/app/src/main/AndroidManifest.xml
+vortex-booster/app/build.gradle
+.github/workflows/vortex.yml  (GitHub builds the APK)
+
+AFTER CHANGING THE CODE
+Send a zip that keeps the folders above, then run in Termux (file must be in Downloads).
+
+First time only:
+  termux-setup-storage
+  pkg update -y && pkg install -y git gh unzip
+  gh auth login -h github.com -p https -w -s workflow
+  gh auth setup-git
+  cd ~
+  git clone https://github.com/R4YTAX-devs/Vortex-Booster.git
+  cd Vortex-Booster
+  git config user.name "R4YTAX-devs"
+  git config user.email "R4YTAX-devs@users.noreply.github.com"
+
+Every update (change the zip name to the new one):
+  cd ~/Vortex-Booster
+  git pull
+  unzip -o ~/storage/downloads/vortex-booster-v3.zip
+  git add -A
+  git commit -m "Update"
+  git push
+
+GET THE APK
+GitHub repo > Actions > Vortex Booster APK > newest green run > Artifacts > Vortex-Booster-apk.
+Unzip it. Uninstall the old app first, then install the new APK.
+If the run is red, open it and copy the error to the AI.

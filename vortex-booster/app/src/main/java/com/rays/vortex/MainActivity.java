@@ -24,7 +24,7 @@ public class MainActivity extends Activity {
         setContentView(stage);
         select(getPreferences(0).getString("pkg", null));
     }
-    @Override protected void onResume() { super.onResume(); restoreFocus(); stage.launchAt = 0; stage.introAt = SystemClock.uptimeMillis(); }
+    @Override protected void onResume() { super.onResume(); restoreFocus(); stage.focused = focusOn(); stage.launchAt = 0; stage.introAt = SystemClock.uptimeMillis(); }
     @Override public void onWindowFocusChanged(boolean f) { if (f) immerse(getWindow()); }
     static void immerse(Window w) { w.getDecorView().setSystemUiVisibility(5894); }
 
@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Allow Vortex Booster, then come back", 1).show();
             startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
         } else getPreferences(0).edit().putBoolean("focus", !focusOn()).apply();
+        stage.focused = focusOn();
     }
     void restoreFocus() {
         int old = getPreferences(0).getInt("oldFilter", 0);
@@ -162,12 +163,14 @@ public class MainActivity extends Activity {
     class Stage extends View {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Path path = new Path();
-        final RectF card = new RectF(), boost = new RectF(), chip = new RectF(), r = new RectF();
-        final Spring enter = new Spring(0, 1), press = new Spring(1, 1), push = new Spring(1, 1), tx = new Spring(0, 0), ty = new Spring(0, 0);
+        final RectF card = new RectF(), boost = new RectF(), toggle = new RectF(), r = new RectF();
+        final Spring enter = new Spring(0, 1), press = new Spring(1, 1), push = new Spring(1, 1), tx = new Spring(0, 0), ty = new Spring(0, 0), knob = new Spring(0, 0);
         final android.graphics.Camera cam = new android.graphics.Camera();
         final Matrix mx = new Matrix();
         long introAt, launchAt, last, ramAt;
-        String ram = "";
+        String ram = "", baked;
+        Bitmap art;
+        boolean focused;
         int held;
         float w, h, u;
         Stage(Context c) { super(c); }
@@ -186,12 +189,64 @@ public class MainActivity extends Activity {
             p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             c.drawText(s, x, y, p);
         }
-        void plate(Canvas c, float top, float bottom, float topHalf, float botHalf) {
-            path.reset();
-            path.moveTo(w / 2 - topHalf * u, top * u); path.lineTo(w / 2 + topHalf * u, top * u);
-            path.lineTo(w / 2 + botHalf * u, bottom * u); path.lineTo(w / 2 - botHalf * u, bottom * u);
+        void shape(Canvas c, float corner, float... a) {
+            path.reset(); path.moveTo(a[0] * u + w / 2, a[1] * u);
+            for (int i = 2; i < a.length; i += 2) path.lineTo(a[i] * u + w / 2, a[i + 1] * u);
             path.close();
-            p.setPathEffect(new CornerPathEffect(3 * u)); c.drawPath(path, p); p.setPathEffect(null);
+            p.setPathEffect(new CornerPathEffect(corner * u)); c.drawPath(path, p); p.setPathEffect(null);
+        }
+        void type(String family, float spacing) {
+            p.setTypeface(Typeface.create(family, Typeface.BOLD)); p.setLetterSpacing(spacing);
+        }
+        void text(Canvas c, String s, float x, float y, float size, int color, Paint.Align al, float spacing) {
+            solid(color); p.setTextSize(size * u); p.setTextAlign(al); type("sans-serif-condensed", spacing);
+            c.drawText(s, x, y, p); p.setLetterSpacing(0);
+        }
+        Bitmap snap(int n) {
+            Bitmap bm = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+            icon.setBounds(0, 0, n, n); icon.draw(new Canvas(bm));
+            return bm;
+        }
+        void image(Canvas c, Bitmap bm, RectF to, float radius, int alpha) {
+            BitmapShader sh = new BitmapShader(bm, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            Matrix m = new Matrix();
+            float k = Math.max(to.width() / bm.getWidth(), to.height() / bm.getHeight());
+            m.setScale(k, k); m.postTranslate(to.centerX() - bm.getWidth() * k / 2, to.centerY() - bm.getHeight() * k / 2);
+            sh.setLocalMatrix(m);
+            solid(-1); p.setShader(sh); p.setAlpha(alpha); c.drawRoundRect(to, radius, radius, p);
+            p.setAlpha(255); p.setShader(null);
+        }
+
+        // Everything static on the card is drawn once, so each frame only moves one picture.
+        void bake() {
+            int pad = (int) (8 * u);
+            art = Bitmap.createBitmap((int) card.width() + pad * 2, (int) card.height() + pad * 2, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(art);
+            c.translate(pad - card.left, pad - card.top);
+            float rad = 5 * u, l = card.left, t = card.top, rt = card.right, b = card.bottom;
+            solid(0xFF24152B); shadow(true); c.drawRoundRect(card, rad, rad, p); shadow(false);
+            if (icon != null) image(c, Bitmap.createScaledBitmap(snap(12), 96, 96, true), card, rad, 150);
+            grad(l, t, rt, b, 0x66150B1A, 0xEE150B1A); c.drawRoundRect(card, rad, rad, p);
+            grad(0, t, 0, t + 22 * u, 0x2BFFFFFF, 0x00FFFFFF); c.drawRoundRect(card, rad, rad, p);
+            solid(0x55000000); c.drawRoundRect(new RectF(l, b - 14 * u, rt, b), rad, rad, p);
+            stroke(0x22FFFFFF, .2f); c.drawLine(l, b - 14 * u, rt, b - 14 * u, p);
+            grad(l, t, rt, b, 0x99F3C4F4, 0x22F3C4F4); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(.3f * u);
+            c.drawRoundRect(card, rad, rad, p);
+            r.set(l + 6 * u, t + 6 * u, l + 34 * u, t + 34 * u);
+            solid(0xFF1A0E20); shadow(true); c.drawRoundRect(r, 4 * u, 4 * u, p); shadow(false);
+            if (icon != null) image(c, snap((int) r.width()), r, 4 * u, 255);
+            else {
+                stroke(PINK, .7f);
+                c.drawLine(r.centerX() - 5 * u, r.centerY(), r.centerX() + 5 * u, r.centerY(), p);
+                c.drawLine(r.centerX(), r.centerY() - 5 * u, r.centerX(), r.centerY() + 5 * u, p);
+            }
+            float x = r.right + 7 * u;
+            String label = icon == null ? "No app" : name;
+            p.setTextSize(8.5f * u); type("sans-serif-condensed", 0);
+            int fit = p.breakText(label, true, rt - x - 5 * u, null);
+            if (fit < label.length()) label = label.substring(0, Math.max(1, fit - 1)) + "…";
+            text(c, label, x, t + 19 * u, 8.5f, WHITE, Paint.Align.LEFT, 0);
+            text(c, icon == null ? "Tap to choose a game" : "Tap to change game", x, t + 27 * u, 3.8f, PINK, Paint.Align.LEFT, .03f);
         }
 
         void backdrop(Canvas c, long now) {
@@ -216,72 +271,55 @@ public class MainActivity extends Activity {
             long now = SystemClock.uptimeMillis();
             float dt = Math.min(.032f, (now - last) / 1000f); last = now;
             if (now - introAt < 100) { enter.x = 0; enter.v = 0; }
-            for (Spring s : new Spring[] { enter, press, push, tx, ty }) s.step(dt);
+            knob.to = focused ? 1 : 0;
+            for (Spring s : new Spring[] { enter, press, push, tx, ty, knob }) s.step(dt);
             if (now - ramAt > 1000) { ramAt = now; ram = freeRam(); }
             float away = 1 - enter.x;
             backdrop(c, now);
 
-            // header plate with X mark
-            c.save(); c.translate(0, -18 * u * away);
-            grad(0, 0, 0, 14 * u, 0xFF4A2A52, 0xFF241329); shadow(true);
-            plate(c, -4, 14, 30, 20); shadow(false);
-            stroke(0xFFF0B8F2, 1.3f);
-            c.drawLine(w / 2 - 4 * u, 3.5f * u, w / 2 + 4 * u, 10 * u, p);
-            stroke(0xFFFFFFFF, .6f);
-            c.drawLine(w / 2 + 4 * u, 3.5f * u, w / 2 - 4 * u, 10 * u, p);
-            say(c, "Vortex Booster", 7 * u, 9.5f * u, 4.2f, WHITE, Paint.Align.LEFT);
+            // header notch with a turning vortex mark
+            c.save(); c.translate(0, -14 * u * away);
+            solid(0xF21E1025); shape(c, 3, -46, -5, 46, -5, 35, 12, -35, 12);
+            stroke(0x66F3C4F4, .25f); shape(c, 3, -46, -5, 46, -5, 35, 12, -35, 12);
+            p.setTextSize(4 * u); type("sans-serif-condensed", .22f);
+            float tw = p.measureText("VORTEX BOOSTER"), start = (w - tw - 9 * u) / 2;
+            stroke(PINK, .65f);
+            for (int i = 0; i < 3; i++) {
+                float k = (1 + i) * 1.05f * u;
+                r.set(start + 3 * u - k, 6 * u - k, start + 3 * u + k, 6 * u + k);
+                c.drawArc(r, now / 9f + i * 120, 200, false, p);
+            }
+            text(c, "VORTEX BOOSTER", start + 9 * u, 7.4f * u, 4, WHITE, Paint.Align.LEFT, .22f);
             c.restore();
 
-            // game card, tilts toward the finger
-            float cw = Math.min(w * .58f, 128 * u), l = (w - cw) / 2, t = 21 * u, b = 71 * u, cy = (t + b) / 2;
-            card.set(l, t, l + cw, b);
+            // card
+            float cw = Math.min(w * .6f, 132 * u), l = (w - cw) / 2, cy = 47 * u;
+            card.set(l, 20 * u, l + cw, 74 * u);
+            String key = pkg + "|" + getWidth() + "x" + getHeight();
+            if (!key.equals(baked)) { bake(); baked = key; }
             cam.save(); cam.rotateX(ty.x); cam.rotateY(tx.x); cam.getMatrix(mx); cam.restore();
             mx.preTranslate(-w / 2, -cy); mx.postTranslate(w / 2, cy + 90 * u * away);
             c.save(); c.concat(mx); c.scale(press.x, press.x, w / 2, cy);
-            solid(0xFF34203B); shadow(true); c.drawRoundRect(card, 6 * u, 6 * u, p); shadow(false);
-            path.reset(); path.addRoundRect(card, 6 * u, 6 * u, Path.Direction.CW);
-            c.save(); c.clipPath(path);
-            if (icon != null) {
-                int half = (int) (cw * .62f);
-                icon.setBounds((int) (w / 2) - half, (int) cy - half, (int) (w / 2) + half, (int) cy + half);
-                icon.setAlpha(75); icon.draw(c); icon.setAlpha(255);
-            }
-            grad(0, t, 0, b, 0x30E3A6E8, 0xF01A0E20); c.drawRect(card, p);
-            grad(l, t, l + cw * .25f, b, 0x40FFFFFF, 0x00FFFFFF); c.drawRect(card, p);
-            if (icon != null) {
-                p.setTextSize(7 * u);
-                String label = name.length() > 18 ? name.substring(0, 17) + "…" : name;
-                float size = 20 * u, x = (w - size - 5 * u - p.measureText(label)) / 2;
-                r.set(x, cy - size / 2, x + size, cy + size / 2);
-                solid(0xFF1A0E20); shadow(true); c.drawRoundRect(r, 4.5f * u, 4.5f * u, p); shadow(false);
-                path.reset(); path.addRoundRect(r, 4.5f * u, 4.5f * u, Path.Direction.CW);
-                c.save(); c.clipPath(path);
-                icon.setBounds((int) r.left, (int) r.top, (int) r.right, (int) r.bottom); icon.draw(c);
-                c.restore();
-                say(c, label, r.right + 5 * u, cy + 2.5f * u, 7, WHITE, Paint.Align.LEFT);
-                say(c, "Tap to change game", w / 2, b - 5 * u, 3.4f, 0xAAF4EEF7, Paint.Align.CENTER);
-            } else {
-                say(c, "No app", w / 2, cy, 9, WHITE, Paint.Align.CENTER);
-                say(c, "Tap to choose a game", w / 2, cy + 9 * u, 3.8f, PINK, Paint.Align.CENTER);
-            }
-            c.restore();
-            stroke(0x55FFFFFF, .25f); c.drawRoundRect(card, 6 * u, 6 * u, p);
+            solid(-1); c.drawBitmap(art, l - (int) (8 * u), card.top - (int) (8 * u), p);
+            float row = card.bottom - 7 * u;
+            text(c, "Focus mode", l + 6 * u, row + 1.4f * u, 4, WHITE, Paint.Align.LEFT, .03f);
+            toggle.set(l + 31 * u, row - 3.5f * u, l + 45 * u, row + 3.5f * u);
+            solid(focused ? 0xFFD884DE : 0x44FFFFFF); c.drawRoundRect(toggle, 4 * u, 4 * u, p);
+            solid(-1); c.drawCircle(toggle.left + (3.5f + 7 * knob.x) * u, row, 2.7f * u, p);
+            text(c, ram, card.right - 6 * u, row + 1.4f * u, 4, 0xCCF4EEF7, Paint.Align.RIGHT, .03f);
             c.restore();
 
-            // boost
-            c.save(); c.translate(0, 35 * u * away); c.scale(push.x, push.x, w / 2, 85 * u);
-            solid(0xFF3D2045); shadow(true); plate(c, 77, 93, 29, 39); shadow(false);
-            grad(0, 79 * u, 0, 91 * u, pkg != null ? 0xFFF3C4F4 : 0xFF8E6A93, pkg != null ? 0xFFC873CE : 0xFF5E4264);
-            plate(c, 79, 91, 24, 31);
-            say(c, "BOOST", w / 2, 87.2f * u, 6, VOID, Paint.Align.CENTER);
-            boost.set(w / 2 - 35 * u, 77 * u, w / 2 + 35 * u, 95 * u);
+            // boost dock, mirrors the header
+            c.save(); c.translate(0, 24 * u * away);
+            stroke(0x55F3C4F4, .25f);
+            c.drawLine(0, 93 * u, w / 2 - 47 * u, 93 * u, p); c.drawLine(w / 2 + 47 * u, 93 * u, w, 93 * u, p);
+            solid(0xFF2A1633); shape(c, 3, -50, 106, -36, 79, 36, 79, 50, 106);
+            c.scale(push.x, push.x, w / 2, 100 * u);
+            grad(0, 82 * u, 0, h, pkg != null ? 0xFFF6CDF7 : 0xFF6B4A73, pkg != null ? 0xFFC66BCD : 0xFF48304F);
+            shape(c, 2.5f, -43, 106, -31.5f, 82.5f, 31.5f, 82.5f, 43, 106);
+            text(c, "BOOST", w / 2, 93.5f * u, 7, pkg != null ? VOID : 0xAAF4EEF7, Paint.Align.CENTER, .3f);
+            boost.set(w / 2 - 45 * u, 79 * u, w / 2 + 45 * u, h);
             c.restore();
-
-            boolean on = focusOn();
-            chip.set(7 * u, 81 * u - 40 * u * -away, 50 * u, 91 * u + 40 * u * away);
-            solid(on ? 0xFFE3A6E8 : 0x22FFFFFF); c.drawRoundRect(chip, 5 * u, 5 * u, p);
-            say(c, on ? "Focus mode on" : "Focus mode off", chip.centerX(), chip.centerY() + 1.3f * u, 3.6f, on ? VOID : WHITE, Paint.Align.CENTER);
-            say(c, ram, w - 7 * u, 87 * u, 3.6f, 0xCCF4EEF7, Paint.Align.RIGHT);
 
             if (launchAt > 0) {
                 float q = Math.min(1, (now - launchAt) / 1800f);
@@ -301,12 +339,13 @@ public class MainActivity extends Activity {
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (launchAt != 0) return true;
             float x = e.getX(), y = e.getY();
-            int at = card.contains(x, y) ? 1 : boost.contains(x, y) ? 2 : chip.contains(x, y) ? 3 : 0;
+            RectF hit = new RectF(card.left, card.bottom - 14 * u, toggle.right + 4 * u, card.bottom);
+            int at = hit.contains(x, y) ? 3 : card.contains(x, y) ? 1 : boost.contains(x, y) ? 2 : 0;
             int action = e.getAction();
             if (action == MotionEvent.ACTION_DOWN) held = at;
             boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE;
-            press.to = down && held == 1 ? .95f : 1;
-            push.to = down && held == 2 ? .9f : 1;
+            press.to = down && held == 1 ? .97f : 1;
+            push.to = down && held == 2 ? .93f : 1;
             tx.to = down ? (x / w - .5f) * 14 : 0;
             ty.to = down ? (.5f - y / h) * 10 : 0;
             if (action == MotionEvent.ACTION_UP && at == held) {
