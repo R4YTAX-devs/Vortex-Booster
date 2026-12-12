@@ -5,6 +5,7 @@ import android.content.*;
 import android.content.pm.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.media.*;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
@@ -21,10 +22,14 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 28)
             getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         stage = new Stage(this);
+        stage.cine = b == null ? 0 : -1;
         setContentView(stage);
         select(getPreferences(0).getString("pkg", null));
     }
-    @Override protected void onResume() { super.onResume(); stage.launchAt = 0; stage.introAt = SystemClock.uptimeMillis(); }
+    @Override protected void onResume() { super.onResume(); stage.launchAt = 0; stage.introAt = SystemClock.uptimeMillis(); stage.pool.autoResume(); }
+    @Override protected void onPause() { super.onPause(); stage.pool.autoPause(); }
+    @Override protected void onDestroy() { stage.pool.release(); super.onDestroy(); }
+    @Override public void onBackPressed() { if (stage.menu.to == 1) stage.menu.to = 0; else super.onBackPressed(); }
     @Override public void onWindowFocusChanged(boolean f) { if (f) immerse(getWindow()); }
     static void immerse(Window w) { w.getDecorView().setSystemUiVisibility(5894); }
 
@@ -153,7 +158,29 @@ public class MainActivity extends Activity {
         Bitmap art;
         int held;
         float w, h, u;
-        Stage(Context c) { super(c); }
+        final Spring menu = new Spring(0, 0);
+        final RectF menuBtn = new RectF(), soundRow = new RectF(), replayRow = new RectF();
+        final SoundPool pool;
+        final Bitmap logo;
+        int sTap, sBoost, sIntro;
+        final long born = SystemClock.uptimeMillis();
+        long cine = -1;
+        int stream;
+        boolean sound;
+        Bitmap tile;
+        Stage(Context c) {
+            super(c);
+            logo = BitmapFactory.decodeResource(getResources(), R.drawable.rr_logo);
+            sound = getPreferences(0).getBoolean("sound", true);
+            pool = new SoundPool.Builder().setMaxStreams(4).setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME).build()).build();
+            pool.setOnLoadCompleteListener((sp, id, status) -> { if (id == sIntro && cine == 0) startCine(); });
+            sIntro = pool.load(c, R.raw.intro, 1);
+            sTap = pool.load(c, R.raw.tap, 1);
+            sBoost = pool.load(c, R.raw.boost, 1);
+        }
+        void play(int id) { if (sound) stream = pool.play(id, 1, 1, 1, 0, 1); }
+        void startCine() { cine = SystemClock.uptimeMillis(); play(sIntro); }
 
         void grad(float x0, float y0, float x1, float y1, int a, int b) {
             p.setStyle(Paint.Style.FILL); p.setColor(-1);
@@ -214,8 +241,9 @@ public class MainActivity extends Activity {
             int fit = p.breakText(label, true, card.width() - size - gap - 12 * u, null);
             if (fit < label.length()) label = label.substring(0, Math.max(1, fit - 1)) + "…";
             float wide = Math.max(p.measureText(label), 30 * u), x = (w - size - gap - wide) / 2;
+            tile = icon == null ? null : snap((int) size);
             r.set(x, cy - size / 2, x + size, cy + size / 2);
-            if (icon != null) image(c, snap((int) size), r, 5 * u, 255);
+            if (tile != null) image(c, tile, r, 5 * u, 255);
             else {
                 solid(0x1FFFFFFF); c.drawRoundRect(r, 5 * u, 5 * u, p);
                 stroke(PINK, .6f);
@@ -249,9 +277,15 @@ public class MainActivity extends Activity {
             long now = SystemClock.uptimeMillis();
             float dt = Math.min(.032f, (now - last) / 1000f); last = now;
             if (now - introAt < 100) { enter.x = 0; enter.v = 0; }
-            for (Spring s : new Spring[] { enter, press, push, tx, ty }) s.step(dt);
+            for (Spring s : new Spring[] { enter, press, push, tx, ty, menu }) s.step(dt);
             if (now - ramAt > 1000) { ramAt = now; ram = freeRam(); }
             float away = 1 - enter.x;
+            if (launchAt > 0 || (cine == 0) || (cine > 0 && now - cine < 3200)) {
+                if (launchAt > 0) drawBoost(c, now);
+                else drawCine(c, now);
+                postInvalidateOnAnimation();
+                return;
+            }
             backdrop(c, now);
 
             // header notch with a turning vortex mark
@@ -288,35 +322,161 @@ public class MainActivity extends Activity {
             boost.set(w / 2 - 33 * u, 81 * u, w / 2 + 33 * u, h);
             c.restore();
 
-            if (launchAt > 0) {
-                float q = Math.min(1, (now - launchAt) / 1800f);
-                solid(0xF20D0811); c.drawRect(0, 0, w, h, p);
-                r.set(w / 2 - 19 * u, 22 * u, w / 2 + 19 * u, 60 * u);
-                stroke(0x33FFFFFF, 1.2f); c.drawOval(r, p);
-                stroke(0xFFE3A6E8, 1.2f); c.drawArc(r, -90, 360 * q, false, p);
-                say(c, (int) (q * 100) + "%", w / 2, 43.5f * u, 7, WHITE, Paint.Align.CENTER);
-                String step = q < .4f ? "Preparing" : q < .75f ? "Asking background apps to close" : "Opening " + name;
-                say(c, step, w / 2, 73 * u, 4.5f, WHITE, Paint.Align.CENTER);
-                say(c, ram, w / 2, 81 * u, 3.4f, PINK, Paint.Align.CENTER);
-                if (q >= 1 && launchAt != Long.MAX_VALUE) { launchAt = Long.MAX_VALUE; post(MainActivity.this::launch); }
+            // menu button
+            menuBtn.set(w - 17 * u, 4 * u, w - 5 * u, 16 * u);
+            solid(0xF2352040); c.drawRoundRect(menuBtn, 3.5f * u, 3.5f * u, p);
+            stroke(PINK, .7f);
+            for (int n = 0; n < 3; n++) {
+                float y = (7.3f + n * 2.7f) * u;
+                c.drawLine(w - 14 * u, y, w - (n == 2 ? 10 : 8) * u, y, p);
             }
+            if (menu.x > .01f) drawMenu(c);
+            if (launchAt > 0) drawBoost(c, now);
+            if (cine >= 0) drawCine(c, now);
             postInvalidateOnAnimation();
         }
 
+        void drawMenu(Canvas c) {
+            solid((int) (170 * Math.min(1, menu.x)) << 24); c.drawRect(0, 0, w, h, p);
+            float l = w - 100 * u * menu.x, x = l + 8 * u;
+            r.set(l, -8 * u, l + 112 * u, h + 8 * u);
+            solid(0xFF1E1025); c.drawRoundRect(r, 7 * u, 7 * u, p);
+            text(c, "Menu", x, 14 * u, 8, WHITE, Paint.Align.LEFT, 0);
+            r.set(x, 22 * u, x + 14 * u, 22 * u + 14 * u * logo.getHeight() / logo.getWidth());
+            solid(-1); c.drawBitmap(logo, null, r, p);
+            text(c, "Vortex Booster", x + 19 * u, 28 * u, 5, WHITE, Paint.Align.LEFT, 0);
+            text(c, "Owned by Rays Render", x + 19 * u, 34.5f * u, 3.8f, PINK, Paint.Align.LEFT, 0);
+            text(c, "A free game launcher and booster. No paywall.", x, 45 * u, 3.5f, 0xAAF4EEF7, Paint.Align.LEFT, 0);
+            row(c, new RectF(), 51, "FPS counter", "Coming soon");
+            row(c, soundRow, 66, "Sound effects", sound ? "On" : "Off");
+            row(c, replayRow, 81, "Intro", "Replay");
+        }
+        void row(Canvas c, RectF box, float top, String label, String value) {
+            float l = w - 100 * u * menu.x;
+            box.set(l + 6 * u, top * u, l + 94 * u, (top + 12) * u);
+            solid(0x18FFFFFF); c.drawRoundRect(box, 3.5f * u, 3.5f * u, p);
+            text(c, label, box.left + 5 * u, (top + 7.6f) * u, 4.4f, WHITE, Paint.Align.LEFT, 0);
+            text(c, value, box.right - 5 * u, (top + 7.6f) * u, 4, PINK, Paint.Align.RIGHT, 0);
+        }
+
+        void drawBoost(Canvas c, long now) {
+            float q = Math.min(1, (now - launchAt) / 3400f), e = q * q * (3 - 2 * q), cx = w / 2;
+            solid(0xFF0D0811); c.drawRect(0, 0, w, h, p);
+            stroke(PINK, 1);
+            for (int n = 0; n < 3; n++) {
+                float k = (17 + n * 4) * u;
+                r.set(cx - k, 35 * u - k, cx + k, 35 * u + k);
+                c.drawArc(r, (n % 2 == 0 ? 1 : -1) * (now - launchAt) * (.12f + n * .04f) + n * 100, 70 + 200 * e, false, p);
+            }
+            r.set(cx - 11 * u, 24 * u, cx + 11 * u, 46 * u);
+            if (tile != null) image(c, tile, r, 5 * u, 255);
+            text(c, (int) (e * 100) + "%", cx, 72 * u, 10, WHITE, Paint.Align.CENTER, 0);
+            for (int n = 0; n < 24; n++) {
+                float x = cx + (n - 12) * 4 * u;
+                solid(n < e * 24 ? 0xFFE3A6E8 : 0x22FFFFFF);
+                shape(c, .3f, (x + u - cx) / u, 78, (x + 3.8f * u - cx) / u, 78, (x + 2.8f * u - cx) / u, 84, (x - cx) / u, 84);
+            }
+            String step = q < .35f ? "Warming up" : q < .7f ? "Asking background apps to close" : "Launching " + name;
+            text(c, step, cx, 93 * u, 4.5f, PINK, Paint.Align.CENTER, .05f);
+            if (q >= 1 && launchAt != Long.MAX_VALUE) { launchAt = Long.MAX_VALUE; post(MainActivity.this::launch); }
+        }
+
+        float ease(float t, float from, float length) {
+            float k = Math.max(0, Math.min(1, (t - from) / length));
+            return 1 - (1 - k) * (1 - k) * (1 - k);
+        }
+        void poster(Canvas c, float t) {
+            float cx = w / 2, cy = 40 * u;
+            solid(0xFF0B0710); c.drawRect(0, 0, w, h, p);
+            float in = 1 - ease(t, 0, .7f), shift = in * w / u;
+            float side = w / u / 2;
+            solid(PLUM); shape(c, .1f, side - 62 + shift, 0, side + shift, 0, side + shift, 40, side - 22 + shift, 40);
+            solid(0xFFC66BCD); shape(c, .1f, -side - shift, 62, -side + 52 - shift, 100, -side - shift, 100);
+            c.save();
+            if (t > 1.1f && t < 1.5f) c.translate((float) Math.sin(t * 90) * 5 * u * (1.5f - t), 0);
+            float k = Math.max(0, Math.min(1, (t - .35f) / .75f));
+            float scale = t < 1.1f ? 1 + 5 * (1 - k * k * k) : 1 - .14f * (float) (Math.sin((t - 1.1f) * 17) * Math.exp(-(t - 1.1f) * 7));
+            if (t > .35f) {
+                c.scale(scale, scale, cx, cy);
+                r.set(cx - 22 * u, cy - 22 * u, cx + 22 * u, cy + 22 * u);
+                r.offset(2.5f * u, 2.5f * u); solid(PINK); c.drawRect(r, p);
+                r.offset(-2.5f * u, -2.5f * u); solid(0xFF0B0710); c.drawRect(r, p);
+                stroke(WHITE, 1); c.drawRect(r, p);
+                float lw = 30 * u, lh = lw * logo.getHeight() / logo.getWidth();
+                RectF to = new RectF(cx - lw / 2, cy - lh / 2, cx + lw / 2, cy + lh / 2);
+                boolean glitch = t > 1.1f && t < 1.55f;
+                for (int n = 0; n < 6; n++) {
+                    c.save();
+                    c.clipRect(0, to.top + lh * n / 6, w, to.top + lh * (n + 1) / 6);
+                    if (glitch) c.translate((float) Math.sin(t * 70 + n * 2.4f) * 6 * u * (1.55f - t), 0);
+                    solid(-1); c.drawBitmap(logo, null, to, p);
+                    c.restore();
+                }
+            }
+            c.restore();
+            float wipe = ease(t, 1.7f, .6f);
+            if (wipe > 0) {
+                c.save(); c.clipRect(cx - 42 * u, 0, cx - 42 * u + 84 * u * wipe, h);
+                solid(PINK); c.drawRect(cx - 42 * u, 70 * u, cx + 42 * u, 84 * u, p);
+                text(c, "RAYS RENDER", cx, 80.5f * u, 9, VOID, Paint.Align.CENTER, .2f);
+                c.restore();
+            }
+            if (t > 2.3f) text(c, "presents Vortex Booster", cx, 93 * u, 4, WHITE, Paint.Align.CENTER, .15f);
+        }
+        void drawCine(Canvas c, long now) {
+            if (cine == 0) {
+                solid(0xFF0B0710); c.drawRect(0, 0, w, h, p);
+                if (now - born > 1500) startCine();
+                return;
+            }
+            float t = (now - cine) / 1000f;
+            if (t < 3.2f) { introAt = now; poster(c, t); return; }
+            float open = ease(t, 3.2f, .8f);
+            if (open >= 1) { cine = -1; return; }
+            for (int half = 0; half < 2; half++) {
+                c.save(); c.translate(0, (half == 0 ? -1 : 1) * open * h / 2);
+                c.clipRect(0, half * h / 2, w, (half + 1) * h / 2);
+                poster(c, 3.2f);
+                solid(PINK); c.drawRect(0, h / 2 - (half == 0 ? u : 0), w, h / 2 + (half == 0 ? 0 : u), p);
+                c.restore();
+            }
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (launchAt != 0) return true;
             float x = e.getX(), y = e.getY();
-            int at = card.contains(x, y) ? 1 : boost.contains(x, y) ? 2 : 0;
             int action = e.getAction();
-            if (action == MotionEvent.ACTION_DOWN) held = at;
+            boolean up = action == MotionEvent.ACTION_UP;
+            if (cine >= 0) {
+                if (up && cine > 0) { pool.stop(stream); cine = -1; introAt = SystemClock.uptimeMillis(); }
+                return true;
+            }
+            if (launchAt != 0) return true;
+            if (menu.to == 1) {
+                if (up) {
+                    if (soundRow.contains(x, y)) { sound = !sound; getPreferences(0).edit().putBoolean("sound", sound).apply(); play(sTap); }
+                    else if (replayRow.contains(x, y)) { menu.to = 0; menu.x = 0; startCine(); }
+                    else if (x < w - 100 * u) { menu.to = 0; play(sTap); }
+                }
+                return true;
+            }
+            int at = menuBtn.contains(x, y) ? 3 : card.contains(x, y) ? 1 : boost.contains(x, y) ? 2 : 0;
+            if (action == MotionEvent.ACTION_DOWN) {
+                held = at;
+                if (at != 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            }
             boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE;
             press.to = down && held == 1 ? .97f : 1;
             push.to = down && held == 2 ? .93f : 1;
             tx.to = down ? (x / w - .5f) * 14 : 0;
             ty.to = down ? (.5f - y / h) * 10 : 0;
-            if (action == MotionEvent.ACTION_UP && at == held) {
-                if (at == 1 || (at == 2 && pkg == null)) picker();
-                else if (at == 2) { launchAt = SystemClock.uptimeMillis(); optimize(); }
+            if (up && at == held && at != 0) {
+                if (at == 3) { play(sTap); menu.to = 1; }
+                else if (at == 1 || pkg == null) { play(sTap); picker(); }
+                else {
+                    play(sBoost);
+                    launchAt = SystemClock.uptimeMillis();
+                    new Thread(MainActivity.this::optimize).start();
+                }
             }
             return true;
         }

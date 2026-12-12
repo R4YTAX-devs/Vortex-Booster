@@ -20,6 +20,9 @@ vortex-booster/app/src/main/AndroidManifest.xml
 vortex-booster/app/build.gradle
 .github/workflows/vortex.yml  (GitHub builds the APK)
 
+app/src/main/res/raw = sounds, res/drawable-nodpi/rr_logo.png = Rays Render logo
+Owner of the app: Rays Render
+
 AFTER CHANGING THE CODE
 Send a zip that keeps the folders above, then run in Termux (file must be in Downloads).
 
@@ -37,7 +40,7 @@ First time only:
 Every update (change the zip name to the new one):
   cd ~/Vortex-Booster
   git pull
-  unzip -o ~/storage/downloads/vortex-booster-v5.zip
+  unzip -o ~/storage/downloads/vortex-booster-v6.zip
   git add -A
   git commit -m "Update"
   git push
