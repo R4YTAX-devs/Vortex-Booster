@@ -37,7 +37,7 @@ First time only:
 Every update (change the zip name to the new one):
   cd ~/Vortex-Booster
   git pull
-  unzip -o ~/storage/downloads/vortex-booster-v4.zip
+  unzip -o ~/storage/downloads/vortex-booster-v5.zip
   git add -A
   git commit -m "Update"
   git push

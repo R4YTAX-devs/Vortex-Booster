@@ -204,8 +204,11 @@ public class MainActivity extends Activity {
             Canvas c = new Canvas(art);
             c.translate(pad - card.left, pad - card.top);
             float rad = 6 * u, t = card.top;
-            solid(0xE6352040); shadow(true); c.drawRoundRect(card, rad, rad, p); shadow(false);
-            float size = 22 * u, gap = 6 * u, cy = card.centerY();
+            solid(0xFF4A3456); shadow(true); c.drawRoundRect(card, rad, rad, p); shadow(false);
+            if (icon != null) image(c, snap(768), card, rad, 140);
+            grad(0, t, 0, card.bottom, 0x662E1838, 0xCC1E0F26); c.drawRoundRect(card, rad, rad, p);
+            stroke(0x26FFFFFF, .2f); c.drawRoundRect(card, rad, rad, p);
+            float size = 20 * u, gap = 6 * u, cy = card.centerY();
             String label = icon == null ? "No app" : name;
             p.setTextSize(7.5f * u); type("sans-serif-condensed", 0);
             int fit = p.breakText(label, true, card.width() - size - gap - 12 * u, null);
@@ -221,7 +224,7 @@ public class MainActivity extends Activity {
             }
             x = r.right + gap;
             text(c, label, x, cy + u, 7.5f, WHITE, Paint.Align.LEFT, 0);
-            text(c, icon == null ? "Tap to choose a game" : "Tap to change", x, cy + 8 * u, 3.4f, 0x99F4EEF7, Paint.Align.LEFT, .03f);
+            text(c, icon == null ? "Tap to choose a game" : "Tap to change", x, cy + 8 * u, 3.4f, 0xCCF4EEF7, Paint.Align.LEFT, .03f);
         }
 
         void backdrop(Canvas c, long now) {
@@ -263,8 +266,8 @@ public class MainActivity extends Activity {
             c.restore();
 
             // card
-            float cw = Math.min(w * .5f, 108 * u), l = (w - cw) / 2, cy = 47 * u;
-            card.set(l, 27 * u, l + cw, 67 * u);
+            float cw = Math.min(w * .56f, 122 * u), l = (w - cw) / 2, cy = 47 * u;
+            card.set(l, 23 * u, l + cw, 71 * u);
             String key = pkg + "|" + getWidth() + "x" + getHeight();
             if (!key.equals(baked)) { bake(); baked = key; }
             cam.save(); cam.rotateX(ty.x); cam.rotateY(tx.x); cam.getMatrix(mx); cam.restore();
@@ -276,13 +279,13 @@ public class MainActivity extends Activity {
             // boost dock, mirrors the header
             c.save(); c.translate(0, 24 * u * away);
             stroke(0x55F3C4F4, .25f);
-            c.drawLine(0, 93 * u, w / 2 - 47 * u, 93 * u, p); c.drawLine(w / 2 + 47 * u, 93 * u, w, 93 * u, p);
-            solid(0xFF2A1633); shape(c, 3, -50, 106, -36, 79, 36, 79, 50, 106);
+            c.drawLine(0, 93 * u, w / 2 - 31 * u, 93 * u, p); c.drawLine(w / 2 + 31 * u, 93 * u, w, 93 * u, p);
+            solid(0xFF2A1633); shape(c, 3, -34, 106, -25, 82, 25, 82, 34, 106);
             c.scale(push.x, push.x, w / 2, 100 * u);
             grad(0, 82 * u, 0, h, pkg != null ? 0xFFDD93E1 : 0xFF6B4A73, pkg != null ? 0xFFC66BCD : 0xFF48304F);
-            shape(c, 2.5f, -43, 106, -31.5f, 82.5f, 31.5f, 82.5f, 43, 106);
-            text(c, "BOOST", w / 2, 93.5f * u, 7, pkg != null ? VOID : 0xAAF4EEF7, Paint.Align.CENTER, .3f);
-            boost.set(w / 2 - 45 * u, 79 * u, w / 2 + 45 * u, h);
+            shape(c, 2.5f, -29, 106, -22, 85, 22, 85, 29, 106);
+            text(c, "BOOST", w / 2, 94 * u, 5, pkg != null ? VOID : 0xAAF4EEF7, Paint.Align.CENTER, .3f);
+            boost.set(w / 2 - 33 * u, 81 * u, w / 2 + 33 * u, h);
             c.restore();
 
             if (launchAt > 0) {
