@@ -11,6 +11,7 @@ Never write passwords or tokens in this file.
 WHAT IT IS
 Android game booster in Java, landscape, built on a phone. Theme "Rayslism": black and muted pink.
 UI first, new features later. The owner approved the animated background: do not change it.
+Also approved: the BOOST button shape. Rejected: card sheen, pink card border, focus toggle.
 No useless glow. Rounded corners, proper shading.
 
 FILES
@@ -36,7 +37,7 @@ First time only:
 Every update (change the zip name to the new one):
   cd ~/Vortex-Booster
   git pull
-  unzip -o ~/storage/downloads/vortex-booster-v3.zip
+  unzip -o ~/storage/downloads/vortex-booster-v4.zip
   git add -A
   git commit -m "Update"
   git push
